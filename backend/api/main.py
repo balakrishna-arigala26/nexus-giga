@@ -1,3 +1,4 @@
+import os
 import asyncio
 import json
 import httpx
@@ -141,5 +142,6 @@ async def diagnose_endpoint(request: Request, query: str = Query(..., descriptio
 
 if __name__ == "__main__":
     import uvicorn
-    print("🌐 Starting Nexus-Giga Phase 4 API on Port 5000...")
-    uvicorn.run("main:app", host="0.0.0.0", port=5000, reload=True)
+    # Cloud Run injects the PORT dynamically. Default to 5000 for local testing.
+    port = int(os.environ.get("PORT", 5000))
+    uvicorn.run(app, host="0.0.0.0", port=port)
