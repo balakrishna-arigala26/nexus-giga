@@ -5,7 +5,7 @@ FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 # Force Python to not buffer output (critical for streaming logs & SSE)
-ENV PYTHONBUFFERED=1
+ENV PYTHOUNNBUFFERED=1
 
 # Set the working directory inisde the container
 WORKDIR /app

@@ -1,3 +1,4 @@
+from fastapi.responses import RedirectResponse
 import os
 import asyncio
 import json
@@ -10,6 +11,12 @@ from a2a.client.helpers import create_text_message_object
 
 # Initialize FastAPI
 app = FastAPI(title="Nexus-Giga Streaming API")
+
+# ✨ THE RECRUITER REDIRECT (This was missing!)
+@app.get("/", include_in_schema=False)
+def redirect_to_docs():
+    """Redirects the base URL straight to the interactive API documentation."""
+    return RedirectResponse(url="/docs")
 
 # Add CORS Middleware so Next.js on port 3000 can talk to FastAPI
 app.add_middleware(
@@ -71,10 +78,10 @@ def extract_deep_strings(obj, visited=None):
     return found_strings
 
 async def a2a_stream_generator(query: str, request: Request):
-    """Connects to the local A2A server and streams the diagnostic report."""
+    """Connects to the A2A server and streams the diagnostic report."""
     try:
-        # Revert to 127.0.0.1 since we are now sharing the host network
-        client = await ClientFactory.connect("http://127.0.0.1:8000")
+        # Pointing to the live Google Cloud Run URL
+        client = await ClientFactory.connect("https://nexus-giga-backend-jblu4ibedq-uc.a.run.app")
         client._transport.httpx_client.timeout = httpx.Timeout(120.0)        
         
         yield f"data: {json.dumps({'status': 'connected', 'message': 'Connected to A2A Orchestrator...'})}\n\n"
