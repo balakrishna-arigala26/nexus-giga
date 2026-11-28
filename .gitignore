@@ -40,6 +40,7 @@ yarn-error.log*
 *.db
 *.sqlite
 *.sqlite3
+/data/maintenance_memory/
 # Uncomment below if you want to ignore generated manuals
 # data/*.pdf
 

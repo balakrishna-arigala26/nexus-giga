@@ -20,9 +20,7 @@ def initialize_database():
         )
     """)
 
-    # Insert mock data (Clear exixsting first to avoid duplicate errors on return)
-    cursor.execute("DELETE FROM equipment")
-
+    # Fill missing demo equipment while preserving existing inventory.
     mock_data = [
         ("V-101", "Vacuum Gripper", "Operational", 12, "2026-03-15"),
         ("M-204", "Conveyor Motor", "Warning - High Temp", 2, "2025-11-02"),
@@ -33,6 +31,7 @@ def initialize_database():
     cursor.executemany("""
         INSERT INTO equipment (id, name, status, stock_level, last_maintenance)
         VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO NOTHING
     """, mock_data)
 
     conn.commit()

@@ -3,6 +3,8 @@
 import { useState, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 
+const conveyorDemo = "The M-204 conveyor motor is showing a high-temperature warning (WARN-M204-TEMP). What should maintenance check first?";
+
 export default function Home() {
   const [query, setQuery] = useState("");
   const [statusMessages, setStatusMessages] = useState<string[]>([]);
@@ -14,7 +16,7 @@ export default function Home() {
   const hasCompletedRef = useRef<boolean>(false);
 
   const runDiagnostics = () => {
-    if (!query) return;
+    if (!query.trim() || isRunning) return;
 
     // 1. Reset the UI State and our success flag
     setMarkdownOutput("");
@@ -28,8 +30,10 @@ export default function Home() {
     }
 
     // 3. Initialize the Server-Sent Events (SSE) Stream
-    const encodedQuery = encodeURIComponent(query);
-    const eventSource = new EventSource(`http://127.0.0.1:5000/api/diagnose?query=${encodedQuery}`);
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+    const endpoint = new URL("/api/diagnose", apiUrl);
+    endpoint.searchParams.set("query", query.trim());
+    const eventSource = new EventSource(endpoint);
     eventSourceRef.current = eventSource;
 
     // ✨ The Typewriter Buffer Queue
@@ -50,6 +54,7 @@ export default function Home() {
         requestAnimationFrame(typeText);
       } else {
         isTyping = false;
+        if (hasCompletedRef.current) setIsRunning(false);
       }
     };
 
@@ -62,12 +67,11 @@ export default function Home() {
           setStatusMessages((prev) => [...prev, `[✓] ${data.message}`, "Routing to Diagnostics Agent..."]);
         } 
         else if (data.status === "processing") {
-          setStatusMessages((prev) => [...prev, `[✓] System RAG initialized.`, `> ${data.message}`]);
+          setStatusMessages((prev) => [...prev, `> ${data.message}`]);
         } 
         else if (data.status === "chunk") {
           // Push new text to the queue instead of setting state directly
-          const cleanText = data.text.replace(/^---\s*\n*/, "");
-          textQueue += cleanText;
+          textQueue += data.text;
           
           if (!isTyping) {
             typeText();
@@ -78,14 +82,14 @@ export default function Home() {
           setStatusMessages((prev) => [...prev, "[✓] Diagnostics complete. Terminating connection."]);
           
           eventSource.close();
-          setIsRunning(false);
+          if (!isTyping) setIsRunning(false);
         } 
         else if (data.status === "error") {
           setStatusMessages((prev) => [...prev, `[ERROR] ${data.message}`]);
           eventSource.close();
           setIsRunning(false);
         }
-      } catch (e) {
+      } catch {
         // Fallback in case raw markdown drops
         textQueue += event.data.replace(/^---\s*\n*/, "");
         if (!isTyping) typeText();
@@ -146,6 +150,14 @@ export default function Home() {
               {isRunning ? "Diagnosing..." : "Run Diagnostics"}
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setQuery(conveyorDemo)}
+            disabled={isRunning}
+            className="mt-3 text-sm text-blue-300 underline hover:text-blue-200 disabled:opacity-50"
+          >
+            Load M-204 demo
+          </button>
         </div>
 
         {/* Terminal / Output Section */}
