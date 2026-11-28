@@ -1,154 +1,95 @@
-from fastapi.responses import RedirectResponse
-import os
 import asyncio
 import json
-import httpx
-from fastapi import FastAPI, Query, Request
-from fastapi.responses import StreamingResponse
-from fastapi.middleware.cors import CORSMiddleware
-from a2a.client import ClientFactory
-from a2a.client.helpers import create_text_message_object
+import logging
+import os
 
-# Initialize FastAPI
+import httpx
+from a2a.client import ClientConfig, ClientFactory
+from a2a.client.helpers import create_text_message_object
+from a2a.types import Message, TaskArtifactUpdateEvent, TaskState, TextPart
+from fastapi import FastAPI, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse, StreamingResponse
+
+logger = logging.getLogger(__name__)
 app = FastAPI(title="Nexus-Giga Streaming API")
 
-# ✨ THE RECRUITER REDIRECT (This was missing!)
-@app.get("/", include_in_schema=False)
-def redirect_to_docs():
-    """Redirects the base URL straight to the interactive API documentation."""
-    return RedirectResponse(url="/docs")
-
-# Add CORS Middleware so Next.js on port 3000 can talk to FastAPI
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"], 
+    allow_origins=os.getenv(
+        "NEXUS_FRONTEND_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+    ).split(","),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-def extract_deep_strings(obj, visited=None):
-    """Recursively hunts through memory to extract raw Python strings, bypassing repr() truncation."""
-    if visited is None:
-        visited = set()
-        
-    obj_id = id(obj)
-    if obj_id in visited:
-        return []
-    visited.add(obj_id)
-    
-    found_strings = []
-    
-    if isinstance(obj, str):
-        found_strings.append(obj)
-        return found_strings
-        
-    if isinstance(obj, dict):
-        for v in obj.values():
-            found_strings.extend(extract_deep_strings(v, visited))
-        return found_strings
-        
-    if isinstance(obj, (list, tuple)):
-        for item in obj:
-            found_strings.extend(extract_deep_strings(item, visited))
-        return found_strings
 
-    if hasattr(obj, 'model_dump'):
-        try:
-            found_strings.extend(extract_deep_strings(obj.model_dump(), visited))
-            return found_strings
-        except Exception:
-            pass
-    elif hasattr(obj, 'dict'):
-        try:
-            found_strings.extend(extract_deep_strings(obj.dict(), visited))
-            return found_strings
-        except Exception:
-            pass
+@app.get("/", include_in_schema=False)
+def redirect_to_docs():
+    return RedirectResponse(url="/docs")
 
-    if hasattr(obj, '__dict__'):
-        for v in obj.__dict__.values():
-            found_strings.extend(extract_deep_strings(v, visited))
-            
-    if hasattr(obj, '__slots__'):
-        for slot in obj.__slots__:
-            if hasattr(obj, slot):
-                found_strings.extend(extract_deep_strings(getattr(obj, slot), visited))
-                
-    return found_strings
+
+def sse(status: str, **data: str) -> str:
+    return f"data: {json.dumps({'status': status, **data})}\n\n"
+
 
 async def a2a_stream_generator(query: str, request: Request):
-    """Connects to the A2A server and streams the diagnostic report."""
+    """Stream the agent's report and surface failed or empty diagnoses."""
     try:
-        # Pointing to the live Google Cloud Run URL
-        client = await ClientFactory.connect("https://nexus-giga-backend-jblu4ibedq-uc.a.run.app")
-        client._transport.httpx_client.timeout = httpx.Timeout(120.0)        
-        
-        yield f"data: {json.dumps({'status': 'connected', 'message': 'Connected to A2A Orchestrator...'})}\n\n"
-        
-        msg = create_text_message_object(content=query)
-        yield f"data: {json.dumps({'status': 'processing', 'message': 'Agent is diagnosing the issue...'})}\n\n"
-        
-        current_report_len = 0
-        
-        try:
-            async for chunk in client.send_message(msg):
-                # 🛡️ Check if the user closed the browser tab mid-stream
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=5.0)) as http:
+            client = await ClientFactory.connect(
+                "http://127.0.0.1:8001", ClientConfig(httpx_client=http)
+            )
+            yield sse("connected", message="Connected to A2A Orchestrator...")
+            yield sse("processing", message="Agent is diagnosing the issue...")
+
+            report_started = False
+            message = create_text_message_object(content=query)
+            async for event in client.send_message(message):
                 if await request.is_disconnected():
                     return
 
-                # KEEP-ALIVE PING
-                yield ": ping\n\n"
-                
-                if chunk:
-                    extracted = extract_deep_strings(chunk)
-                    valid_reports = [s for s in extracted if "Diagnostic" in s or "Equipment Status" in s]
-                    
-                    if valid_reports:
-                        latest_report = max(valid_reports, key=len)
-                        
-                        # Calculate the diff! If it grew, we have new tokens.
-                        if len(latest_report) > current_report_len:
-                            new_text = latest_report[current_report_len:]
-                            current_report_len = len(latest_report)
-                            
-                            # Stream ONLY the new characters
-                            yield f"data: {json.dumps({'status': 'chunk', 'text': new_text})}\n\n"
-                            await asyncio.sleep(0.01) # Force network flush
-        except Exception:
-            pass 
-        
-        # Send the final completion message to the frontend
-        yield f"data: {json.dumps({'status': 'complete', 'message': 'Done'})}\n\n"
-        
-        # 🚀 THE FIX: Do not hang up the socket! Wait for React's eventSource.close() to hang up first.
-        while True:
-            if await request.is_disconnected():
-                break # React successfully hung up, we can exit gracefully
-            await asyncio.sleep(0.5)
-                
-    except asyncio.CancelledError:
-        # The connection was successfully and gracefully closed by the client
-        pass
-    except Exception as e:
-        yield f"data: {json.dumps({'status': 'error', 'message': str(e)})}\n\n"
+                if isinstance(event, Message):
+                    parts = event.parts
+                else:
+                    task, update = event
+                    if task.status.state in {TaskState.failed, TaskState.canceled, TaskState.rejected}:
+                        raise RuntimeError(f"Diagnostics task ended in state {task.status.state.value}")
+                    if isinstance(update, TaskArtifactUpdateEvent):
+                        parts = update.artifact.parts
+                    elif update is None and task.status.state == TaskState.completed and not report_started:
+                        parts = [part for artifact in (task.artifacts or []) for part in artifact.parts]
+                    else:
+                        continue
 
-# ✨ Notice we added 'request: Request' here to track the connection state
+                for part in parts:
+                    if isinstance(part.root, TextPart) and part.root.text.strip():
+                        report_started = True
+                        # ADK can deliver the whole report in one artifact. Send it in lines
+                        # so the browser can render progress as it receives the report.
+                        for line in part.root.text.splitlines(keepends=True):
+                            yield sse("chunk", text=line)
+                            await asyncio.sleep(0.01)
+
+            if not report_started:
+                raise RuntimeError("Diagnostics agent returned no report")
+            yield sse("complete", message="Done")
+    except Exception:
+        logger.exception("Diagnostics request failed")
+        yield sse("error", message="Diagnostics failed. Check the backend logs for details.")
+
+
 @app.get("/api/diagnose")
-async def diagnose_endpoint(request: Request, query: str = Query(..., description="The user's diagnostic query")):
-    """FastAPI endpoint that returns a Server-Sent Events (SSE) stream."""
+async def diagnose_endpoint(request: Request, query: str = Query(..., min_length=1)):
     return StreamingResponse(
         a2a_stream_generator(query, request),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no"
-        }
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
 
 if __name__ == "__main__":
     import uvicorn
-    # Cloud Run injects the PORT dynamically. Default to 5000 for local testing.
-    port = int(os.environ.get("PORT", 5000))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+
+    uvicorn.run(app, host=os.getenv("NEXUS_API_HOST", "0.0.0.0"), port=int(os.getenv("PORT", 5000)))

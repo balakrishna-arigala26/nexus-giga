@@ -13,6 +13,8 @@ RUN npm install
 COPY . .
 
 # Compile the Next.js app into the tiny 'standalone' version
+ARG NEXT_PUBLIC_API_URL=http://localhost:5000
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 RUN npm run build
 
 # ==========================================================

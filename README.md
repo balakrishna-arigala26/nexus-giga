@@ -2,7 +2,7 @@
 
 ## Enterprise Multi-Agent Supply Chain & Maintenance Orchestrator
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![MCP](https://img.shields.io/badge/Protocol-MCP-purple.svg)](https://modelcontextprotocol.io/)
 [![Vector DB](https://img.shields.io/badge/Database-Pinecone-blue.svg)](https://www.pinecone.io/)
 [![OpenAI](https://img.shields.io/badge/AI-OpenAI-412991.svg)](https://openai.com/)
@@ -114,95 +114,43 @@ To securely handle private enterprise packages (`a2a`, `google-adk`) while maint
 └── ⚖️ LICENSE                # Open-source license terms
 ```
 
-### 🚀 Getting Started
+### 🚀 Run the diagnostic demos locally
 
-#### Prerequisites
+Install Python 3.12 through `uv`, and have Node.js 20.9 or newer, npm, and curl available.
 
-- **Python 3.12+**
+1. In the repository root, set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `PINECONE_API_KEY` in `.env`. Use a Pinecone dense index with 1,536 dimensions and the `dotproduct` metric. The default index is `nexus-giga-hybrid`. Set `PINECONE_INDEX` to use a different index.
+2. Run the data setup once from the repository root. The SQLite seed fills missing demo rows, the PDF ingestion upserts stable page IDs into the `nexus-giga-manuals` namespace, and the Mem0 seed adds missing tickets to a persistent store in `data/maintenance_memory/`. Set `PINECONE_NAMESPACE` to select a different manual namespace. If you run the demo immediately after indexing, allow a short delay for Pinecone queries to see the pages.
 
-- **Docker Desktop / Engine** (Required for the Next.js UI)
+   ```bash
+   uv sync --locked --python 3.12
+   uv run -m scripts.init_db
+   uv run -m backend.rag.ingest
+   uv run -m backend.memory.memory_manager
+   ```
 
-- `uv` (The lightning-fast Python package manager)
+3. Run `./start_backend.sh`. The script starts the A2A agent on `127.0.0.1:8001`, waits for its agent card, and starts FastAPI on `127.0.0.1:5000`.
+4. In a second terminal, run `cd frontend`, `npm ci`, and `npm run dev`. Open [the local console](http://localhost:3000).
+5. Enter `The V-101 Vacuum Gripper on Line 4 stopped working and is flashing ERR-V101-01. Can you diagnose this?` and click **Run Diagnostics**. The report should show the SQLite record alongside the reported fault, cite the PDF page retrieved from Pinecone, and reference the matching Mem0 ticket.
 
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
+To try the conveyor motor scenario, click **Load M-204 demo**, then **Run Diagnostics**. The report should show the SQLite high-temperature warning, cite page 1 of the M-204 manual, and reference relevant M-204 tickets such as #1204. The manual and tickets are sample data. If you set up the V-101 demo earlier, rerun the Pinecone and Mem0 setup commands above to index the M-204 manual, tag the existing V-101 pages with their equipment ID, and add the new tickets.
 
-#### Installation
+Name additional manuals `<equipment-id>_<name>.pdf` so Pinecone can filter the indexed pages by equipment ID.
 
-**1. Clone the repository:**
+You can run the frontend in Docker with `docker compose up --build frontend` while the backend runs on the host. Set `NEXT_PUBLIC_API_URL` before building the frontend to target a different API URL. If you use a different frontend origin, set `NEXUS_FRONTEND_ORIGINS` before starting the backend. For example, use `NEXUS_FRONTEND_ORIGINS=http://localhost:3001 ./start_backend.sh` with `npm run dev -- --port 3001`.
 
-```bash
-git clone https://github.com/balakrishna-arigala26/nexus-giga.git
-cd nexus-giga
-```
+If port 5000 is occupied, start the backend with `PORT=5001 ./start_backend.sh` and set `NEXT_PUBLIC_API_URL=http://localhost:5001` when starting or building the frontend.
 
-**2. Install Python Dependencies (Backend):**
+### Run the demo regression tests
 
-We use `uv` for dependency management. This single command will instantly read `pyproject.toml` and create a perfectly synced `.venv` environment natively.
-
-```bash
-uv sync
-```
-
-**3. Configure Environment Variables:**
-
-Create a `.env` file in the root directory and add your API keys:
-
-```text
-PINECONE_API_KEY="your-pinecone-key"
-OPENAI_API_KEY="your-openai-key"
-ANTHROPIC_API_KEY="your-anthropic-key"
-GOOGLE_API_KEY="your_gemini_api_key"
-LANGCHAIN_API_KEY="your-langsmith-key"
-LANGCHAIN_PROJECT="nexus-giga-production"
-LANGCHAIN_TRACING_V2=true
-```
-
-### ⚙️ Execution
-
-#### Bootstrapping Data (First-Time Setup)
-
-**Initialize the Mock Database & PDF Knowledge:**
+With the demo data seeded and the backend running, test both reports through the same streaming API the console uses. Set the URL to your backend port. This makes two live diagnostics requests using the configured providers.
 
 ```bash
-uv run scripts/init_db.py
-uv run scripts/generate_pdf.py
-uv run backend/rag/ingest.py
-uv run backend/memory/memory_manager.py
+NEXUS_DEMO_TEST_API_URL=http://127.0.0.1:5000 uv run -m unittest -v backend.tests.test_demo_reports
 ```
 
-**Running the Production Architecture:**
+Run the same command without `NEXUS_DEMO_TEST_API_URL` to check that the assertions reject sample regressions without making provider calls.
 
-To bring the entire architecture online, you must boot the Docker frontend, plus **two active terminal windows** for the native backend components.
-
-**1. Start the Dockerized Enterprise Console:**
-
-This will build and deploy the optimized 187MB Next.js image.
-
-```bash
-docker compose up -d --build
-```
-
-**2. Start the AI Orchestrator (Terminal 1):**
-
-```bash
-uv run python backend/api/a2a_server.py
-```
-
-**3. Start the FastAPI SSE Bridge (Terminal 2):**
-
-```bash
-uv run python backend/api/main.py
-```
-
-**4. Run Diagnostics:**
-
-Open your browser and navigate to `http://localhost:3000`. The diagnostic query is already pre-filled. Simply click **Run Diagnostics** to watch the multi-agent reasoning stream in real-time!
-
-Live Architecture Demo: Asynchronous Agentic RAG & Deterministic UI Streaming
-
-[Live Architecture Demo: Asynchronous Agentic RAG & Deterministic UI Streaming](https://github.com/user-attachments/assets/5386b794-9b3a-4cd1-80b5-1f250e4e9e10)
+On GitHub, **Demo regression checks** runs the offline assertions on every pull request. To run the live suite, add `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `PINECONE_API_KEY` as repository Actions secrets. Once the workflow is on the default branch, open **Actions → Live demo regression checks → Run workflow** and select a trusted branch. The workflow seeds the sample manuals in `nexus-giga-ci` and uses the repository variable `PINECONE_INDEX` if set, or `nexus-giga-hybrid` by default.
 
 ### 🛡️ Security & Privacy
 

@@ -1,0 +1,101 @@
+name: Live demo regression checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-giga-live-demo-regressions
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: Live V-101 and M-204 reports
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: '0.13.1'
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dependencies
+        run: uv sync --locked --python 3.12
+
+      - name: Seed the data and run the live tests
+        shell: bash
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+          PINECONE_INDEX: ${{ vars.PINECONE_INDEX || 'nexus-giga-hybrid' }}
+          PINECONE_NAMESPACE: nexus-giga-ci
+          NEXUS_DEMO_TEST_API_URL: http://127.0.0.1:5000
+          LANGCHAIN_TRACING_V2: 'false'
+          LANGSMITH_TRACING: 'false'
+        run: |
+          : "${ANTHROPIC_API_KEY:?Set the ANTHROPIC_API_KEY Actions secret}"
+          : "${OPENAI_API_KEY:?Set the OPENAI_API_KEY Actions secret}"
+          : "${PINECONE_API_KEY:?Set the PINECONE_API_KEY Actions secret}"
+
+          .venv/bin/python -m scripts.init_db
+          .venv/bin/python -m backend.rag.ingest
+          .venv/bin/python -m backend.memory.memory_manager
+
+          # Pinecone writes can take time to appear in search results.
+          .venv/bin/python - <<'PY'
+          from time import sleep
+
+          from backend.rag.ingest import search_manuals
+
+          manuals = {
+              "V-101": "V-101_Vacuum_Gripper_Manual.pdf",
+              "M-204": "M-204_Conveyor_Motor_Manual.pdf",
+          }
+          for attempt in range(6):
+              for equipment, filename in list(manuals.items()):
+                  if any(page["file"] == filename and page["page"] == 1
+                         for page in search_manuals(equipment, equipment)):
+                      del manuals[equipment]
+              if not manuals:
+                  break
+              sleep(3)
+          else:
+              raise SystemExit(f"Pinecone search could not find: {', '.join(manuals.values())}")
+          PY
+
+          backend_log="$RUNNER_TEMP/nexus-giga-backend.log"
+          setsid bash start_backend.sh >"$backend_log" 2>&1 &
+          backend_pid=$!
+          cleanup() {
+            status=$?
+            trap - EXIT
+            kill -- "-$backend_pid" 2>/dev/null || true
+            wait "$backend_pid" 2>/dev/null || true
+            if (( status != 0 )); then
+              cat "$backend_log"
+            fi
+            exit "$status"
+          }
+          trap cleanup EXIT
+
+          for ((attempt = 0; attempt < 60; attempt++)); do
+            if curl --fail --silent --max-time 1 "$NEXUS_DEMO_TEST_API_URL/openapi.json" >/dev/null; then
+              .venv/bin/python -m unittest -v backend.tests.test_demo_reports.LiveDemoReportTests
+              exit
+            fi
+            if ! kill -0 "$backend_pid" 2>/dev/null; then
+              echo 'The demo backend stopped before it was ready.' >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          echo 'Timed out waiting for the demo backend.' >&2
+          exit 1

@@ -6,7 +6,7 @@ from a2a.client.helpers import create_text_message_object
 async def test_agent():
     print("🔗 Connecting to local A2A server...")
     # 1. Connect using the official ClientFactory
-    client = await ClientFactory.connect("http://127.0.0.1:8000")
+    client = await ClientFactory.connect("http://127.0.0.1:8001")
     
     # Increase the network timeout to 120 seconds
     client._transport.httpx_client.timeout = httpx.Timeout(120.0)
