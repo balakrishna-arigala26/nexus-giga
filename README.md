@@ -142,6 +142,8 @@ If port 5000 is occupied, start the backend with `PORT=5001 ./start_backend.sh` 
 
 ### Run the demo regression tests
 
+The console sends `POST /api/diagnose` with a JSON body such as `{"query":"V-101 stopped working"}`. Use a description of 1 to 4,000 characters. The response is a Server-Sent Events stream with JSON `data` frames and a terminal `complete` or `error` event. API clients using the former GET route need to switch to POST.
+
 With the demo data seeded and the backend running, test both reports through the same streaming API the console uses. Set the URL to your backend port. This makes two live diagnostics requests using the configured providers.
 
 ```bash
@@ -150,7 +152,7 @@ NEXUS_DEMO_TEST_API_URL=http://127.0.0.1:5000 uv run -m unittest -v backend.test
 
 Run the same command without `NEXUS_DEMO_TEST_API_URL` to check that the assertions reject sample regressions without making provider calls.
 
-On GitHub, **Demo regression checks** runs the offline assertions on every pull request. To run the live suite, add `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `PINECONE_API_KEY` as repository Actions secrets. Once the workflow is on the default branch, open **Actions → Live demo regression checks → Run workflow** and select a trusted branch. The workflow seeds the sample manuals in `nexus-giga-ci` and uses the repository variable `PINECONE_INDEX` if set, or `nexus-giga-hybrid` by default.
+On GitHub, **Demo regression checks** runs the offline report assertions, diagnostic endpoint tests, and browser stream-reader tests on every pull request. To run the live suite, add `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `PINECONE_API_KEY` as repository Actions secrets. Once the workflow is on the default branch, open **Actions → Live demo regression checks → Run workflow** and select a trusted branch. The workflow seeds the sample manuals in `nexus-giga-ci` and uses the repository variable `PINECONE_INDEX` if set, or `nexus-giga-hybrid` by default.
 
 ### 🛡️ Security & Privacy
 

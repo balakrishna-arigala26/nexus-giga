@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import { readDiagnosticStream } from "./diagnostic-stream.mjs";
 
 const conveyorDemo = "The M-204 conveyor motor is showing a high-temperature warning (WARN-M204-TEMP). What should maintenance check first?";
 
@@ -11,101 +12,71 @@ export default function Home() {
   const [markdownOutput, setMarkdownOutput] = useState("");
   const [isRunning, setIsRunning] = useState(false);
   
-  // Refs to manage the connection and block ghost errors
-  const eventSourceRef = useRef<EventSource | null>(null);
-  const hasCompletedRef = useRef<boolean>(false);
+  const activeRequest = useRef<AbortController | null>(null);
 
-  const runDiagnostics = () => {
-    if (!query.trim() || isRunning) return;
+  useEffect(() => () => activeRequest.current?.abort(), []);
 
-    // 1. Reset the UI State and our success flag
+  const runDiagnostics = async () => {
+    const description = query.trim();
+    if (!description || activeRequest.current) return;
+
+    const controller = new AbortController();
+    activeRequest.current = controller;
     setMarkdownOutput("");
     setStatusMessages(["Connecting to A2A Orchestrator..."]);
     setIsRunning(true);
-    hasCompletedRef.current = false;
 
-    // 2. Safely close any hanging connections
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-    }
-
-    // 3. Initialize the Server-Sent Events (SSE) Stream
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
-    const endpoint = new URL("/api/diagnose", apiUrl);
-    endpoint.searchParams.set("query", query.trim());
-    const eventSource = new EventSource(endpoint);
-    eventSourceRef.current = eventSource;
-
-    // ✨ The Typewriter Buffer Queue
     let textQueue = "";
-    let isTyping = false;
+    let animationFrame: number | undefined;
+    let streamEnded = false;
 
-    // ✨ The Typewriter function that pulls chunks from the queue
+    const finish = () => {
+      activeRequest.current = null;
+      if (!controller.signal.aborted) setIsRunning(false);
+    };
+
     const typeText = () => {
-      if (textQueue.length > 0) {
-        isTyping = true;
-        // Peel off 3 characters at a time for smooth streaming
-        const chunkToType = textQueue.substring(0, 3);
-        textQueue = textQueue.substring(3);
-        
-        setMarkdownOutput((prev) => prev + chunkToType);
-        
-        // Loop the typing using the browser's native refresh rate
-        requestAnimationFrame(typeText);
-      } else {
-        isTyping = false;
-        if (hasCompletedRef.current) setIsRunning(false);
+      animationFrame = undefined;
+      if (controller.signal.aborted) return;
+
+      const piece = textQueue.slice(0, 3);
+      textQueue = textQueue.slice(3);
+      setMarkdownOutput((previous) => previous + piece);
+      if (textQueue) {
+        animationFrame = requestAnimationFrame(typeText);
+      } else if (streamEnded) {
+        finish();
       }
     };
 
-    // 4. Listen to the stream in real-time
-    eventSource.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-
-        if (data.status === "connected") {
-          setStatusMessages((prev) => [...prev, `[✓] ${data.message}`, "Routing to Diagnostics Agent..."]);
-        } 
-        else if (data.status === "processing") {
-          setStatusMessages((prev) => [...prev, `> ${data.message}`]);
-        } 
-        else if (data.status === "chunk") {
-          // Push new text to the queue instead of setting state directly
-          textQueue += data.text;
-          
-          if (!isTyping) {
-            typeText();
-          }
+    try {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+      const response = await fetch(new URL("/api/diagnose", apiUrl), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify({ query: description }),
+        signal: controller.signal,
+      });
+      await readDiagnosticStream(response, ({ status, message, text }) => {
+        if (status === "connected") {
+          setStatusMessages((previous) => [...previous, `[✓] ${message}`, "Routing to Diagnostics Agent..."]);
+        } else if (status === "processing") {
+          setStatusMessages((previous) => [...previous, `> ${message}`]);
+        } else if (status === "chunk" && text) {
+          textQueue += text;
+          animationFrame ??= requestAnimationFrame(typeText);
         }
-        else if (data.status === "complete") {
-          hasCompletedRef.current = true; 
-          setStatusMessages((prev) => [...prev, "[✓] Diagnostics complete. Terminating connection."]);
-          
-          eventSource.close();
-          if (!isTyping) setIsRunning(false);
-        } 
-        else if (data.status === "error") {
-          setStatusMessages((prev) => [...prev, `[ERROR] ${data.message}`]);
-          eventSource.close();
-          setIsRunning(false);
-        }
-      } catch {
-        // Fallback in case raw markdown drops
-        textQueue += event.data.replace(/^---\s*\n*/, "");
-        if (!isTyping) typeText();
+      });
+      setStatusMessages((previous) => [...previous, "[✓] Diagnostics complete. Terminating connection."]);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const message = error instanceof Error ? error.message : "Diagnostics failed.";
+        setStatusMessages((previous) => [...previous, `[ERROR] ${message}`]);
       }
-    };
-
-    eventSource.onerror = (err) => {
-      if (hasCompletedRef.current) {
-        return; 
-      }
-
-      console.error("EventSource failed:", err);
-      setStatusMessages((prev) => [...prev, "[ERROR] Connection to API lost."]);
-      eventSource.close();
-      setIsRunning(false);
-    };
+    } finally {
+      streamEnded = true;
+      if (animationFrame === undefined) finish();
+    }
   };
 
   return (
