@@ -6,7 +6,7 @@ PR #1 merged into `main` at `48bcac4`. It includes the V-101 and M-204 diagnosti
 
 - Both offline and live regression suites passed locally and on GitHub. [Offline run](https://github.com/balakrishna-arigala26/nexus-giga/actions/runs/46168695230) · [Live run](https://github.com/balakrishna-arigala26/nexus-giga/actions/runs/46169532304)
 - Both browser reports streamed to completion. V-101 cited page 1 of the Vacuum Gripper Manual and tickets #882 and #904. M-204 cited page 1 of the Conveyor Motor Manual and tickets #1204 and #1217.
-- The offline check is required for PRs into `main`. The live workflow runs on manual dispatch. [Branch ruleset](https://github.com/balakrishna-arigala26/nexus-giga/settings/rules/28335575) · [Live workflow](https://github.com/balakrishna-arigala26/nexus-giga/actions/workflows/demo-regressions-live.yml)
+- The offline check is required for PRs into `main`. The live workflow runs on manual dispatch. [Branch ruleset](https://github.com/balakrishna-arigala26/nexus-giga/rules/28335575) · [Live workflow](https://github.com/balakrishna-arigala26/nexus-giga/actions/workflows/demo-regressions-live.yml)
 
 ## Restart the app
 
