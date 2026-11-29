@@ -140,7 +140,7 @@ class LiveDemoReportTests(DemoReportChecks):
         chunks = []
         finished = False
         with httpx.Client(timeout=httpx.Timeout(150.0, connect=5.0), trust_env=False) as client:
-            with client.stream("GET", endpoint, params={"query": query}) as response:
+            with client.stream("POST", endpoint, json={"query": query}) as response:
                 response.raise_for_status()
                 self.assertEqual(response.headers["content-type"].split(";")[0], "text/event-stream")
                 for line in response.iter_lines():

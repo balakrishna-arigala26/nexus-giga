@@ -25,3 +25,11 @@ jobs:
         run: >-
           uv run --no-project --python 3.12 python -m unittest -v
           backend.tests.test_demo_reports.DemoReportAssertionTests
+
+      - name: Test the diagnostic endpoint contract
+        run: >-
+          uv run --locked --python 3.12 python -m unittest -v
+          backend.tests.test_diagnose_endpoint
+
+      - name: Test the browser stream reader
+        run: node --test frontend/tests/diagnostic-stream.test.mjs

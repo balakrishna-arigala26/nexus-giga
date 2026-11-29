@@ -7,9 +7,10 @@ import httpx
 from a2a.client import ClientConfig, ClientFactory
 from a2a.client.helpers import create_text_message_object
 from a2a.types import Message, TaskArtifactUpdateEvent, TaskState, TextPart
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, StreamingResponse
+from pydantic import BaseModel, Field, field_validator
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="Nexus-Giga Streaming API")
@@ -80,10 +81,21 @@ async def a2a_stream_generator(query: str, request: Request):
         yield sse("error", message="Diagnostics failed. Check the backend logs for details.")
 
 
-@app.get("/api/diagnose")
-async def diagnose_endpoint(request: Request, query: str = Query(..., min_length=1)):
+class DiagnosticRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("query")
+    @classmethod
+    def strip_query(cls, query: str) -> str:
+        if not (query := query.strip()):
+            raise ValueError("Enter a fault description")
+        return query
+
+
+@app.post("/api/diagnose", response_class=StreamingResponse)
+async def diagnose_endpoint(request: Request, diagnosis: DiagnosticRequest):
     return StreamingResponse(
-        a2a_stream_generator(query, request),
+        a2a_stream_generator(diagnosis.query, request),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
