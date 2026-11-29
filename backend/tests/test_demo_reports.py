@@ -89,7 +89,7 @@ class DemoReportAssertionTests(DemoReportChecks):
     V101_REPORT = """### 📖 Technical Manual Finding
 `V-101_Vacuum_Gripper_Manual.pdf`, p. 1 covers low vacuum pressure.
 ### 🗂️ Maintenance History
-- **Ticket #882:** Worn suction pad.
+- **Ticket #883:** Worn suction pad.
 - **Ticket #904:** Clogged filter.
 ### ✅ Root Cause
 The current cause is unconfirmed pending physical inspection.
