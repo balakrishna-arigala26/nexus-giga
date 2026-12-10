@@ -4,15 +4,16 @@ PR #1 merged into `main` at `48bcac4`. It includes the V-101 and M-204 diagnosti
 
 ## Verification
 
-The latest local verification ran from clean `main` at `6a82331`. Both regression suites passed, and both reports streamed to completion in the browser.
+The latest local verification ran from clean `main` at `495441b`. The offline report assertions, POST endpoint contract tests, and browser stream-reader tests passed. Both live regressions and both browser smoke tests streamed to completion over `POST /api/diagnose`. The backend logged `200 OK` for both browser requests. [Merged POST migration](https://github.com/balakrishna-arigala26/nexus-giga/pull/6)
 
-| Demo | Offline regression | Live regression | Browser smoke test |
+| Demo | Offline regression | Live regression over POST | Browser smoke test over POST |
 | --- | --- | --- | --- |
-| V-101 | Passed | Passed | Stream completed and cited page 1 of the Vacuum Gripper Manual and maintenance tickets #882 and #904. |
-| M-204 | Passed | Passed | Stream completed and cited page 1 of the Conveyor Motor Manual and maintenance tickets #1204 and #1217. |
+| V-101 | Passed | Passed | Cited page 1 of the Vacuum Gripper Manual and maintenance tickets #882 and #904. The current root cause remained unconfirmed. |
+| M-204 | Passed | Passed | Cited page 1 of the Conveyor Motor Manual and maintenance tickets #1204 and #1217. The report put airflow first as directed by the manual. |
 
-The regression suites check that V-101's current root cause remains unconfirmed and that M-204 checks airflow first as directed by the manual. The frontend and backend were stopped after the smoke tests, and the working tree was verified clean.
+The frontend, backend, and diagnostics agent were stopped after the smoke tests, and the working tree was verified clean.
 
+- The required offline job passed on the POST migration and production plan PRs. [PR #6 offline job](https://github.com/balakrishna-arigala26/nexus-giga/actions/runs/46291825118/job/141436910489) · [PR #7 offline job](https://github.com/balakrishna-arigala26/nexus-giga/actions/runs/46370457830/job/141685826257)
 - Earlier GitHub Actions runs also passed. [Offline run](https://github.com/balakrishna-arigala26/nexus-giga/actions/runs/46168695230) · [Live run](https://github.com/balakrishna-arigala26/nexus-giga/actions/runs/46169532304)
 - The offline check is required for PRs into `main`. The live workflow runs on manual dispatch. [Branch ruleset](https://github.com/balakrishna-arigala26/nexus-giga/rules/28335575) · [Live workflow](https://github.com/balakrishna-arigala26/nexus-giga/actions/workflows/demo-regressions-live.yml)
 
@@ -39,6 +40,9 @@ Run these commands from the repository root. The live suite uses the running bac
 # Offline
 uv run --no-project --python 3.12 python -m unittest -v \
   backend.tests.test_demo_reports.DemoReportAssertionTests
+uv run --locked --python 3.12 python -m unittest -v \
+  backend.tests.test_diagnose_endpoint
+node --test frontend/tests/diagnostic-stream.test.mjs
 
 # Live
 NEXUS_DEMO_TEST_API_URL=http://127.0.0.1:5001 uv run --locked --python 3.12 \
