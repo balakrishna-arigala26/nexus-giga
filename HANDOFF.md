@@ -4,7 +4,7 @@ PR #1 merged into `main` at `48bcac4`. It includes the V-101 and M-204 diagnosti
 
 ## Verification
 
-The latest local verification ran from clean `main` at `495441b`. The offline report assertions, POST endpoint contract tests, and browser stream-reader tests passed. Both live regressions and both browser smoke tests streamed to completion over `POST /api/diagnose`. The backend logged `200 OK` for both browser requests. [Merged POST migration](https://github.com/balakrishna-arigala26/nexus-giga/pull/6)
+The latest local verification ran from clean `main` at `712b367`. The offline report assertions, POST endpoint contract tests, and browser stream-reader tests passed. Both reports streamed to completion over `POST /api/diagnose` in the live regression suite and in the sequential browser smoke tests. The backend logged `200 OK` for all four requests. [Merged POST migration](https://github.com/balakrishna-arigala26/nexus-giga/pull/6)
 
 | Demo | Offline regression | Live regression over POST | Browser smoke test over POST |
 | --- | --- | --- | --- |
