@@ -45,15 +45,20 @@ class DemoReportChecks(unittest.TestCase):
         assessment = self.section(report, "Root Cause")
         self.assertRegex(
             assessment,
-            r"(?i)\b(?:cause|diagnosis)\b[^.!?\n]{0,160}\b(?:unconfirmed|pending (?:physical )?inspection|"
-            r"(?:cannot be|can.t be|is not|has not been|is yet to be) (?:confirmed|determined|established))\b"
-            r"|\bunconfirmed (?:but (?:plausible|likely) )?(?:(?:root|current) )?cause\b"
-            r"|\b(?:both|all) (?:are |remain )?unconfirmed\b|\bno confirmed (?:root )?cause\b",
+            r"(?i)\b(?:causes?|diagnosis)\b[^.!?\n]{0,160}\b(?:unconfirmed|pending (?:physical )?inspection|"
+            r"(?:cannot be|can.t be|(?:is|are) not|(?:has|have) not been|(?:is|are) yet to be) "
+            r"(?:confirmed|determined|established))\b"
+            r"|\bunconfirmed (?:but (?:plausible|likely) )?(?:(?:root|current) )?(?:causes?|contributors?)\b"
+            r"|\b(?:both|all) (?:are |remain )?unconfirmed\b|\bno confirmed (?:root )?cause\b"
+            r"|\bneither (?:cause|candidate|possibility) can be (?:confirmed|established as definitive)\b"
+            r"|\b(?:current|available) evidence (?:does not|cannot) (?:confirm|establish|determine) "
+            r"(?:the (?:current |root )?cause|which cause (?:is|was) active)\b",
             "V-101's current root cause must be explicitly unconfirmed",
         )
         self.assertNotRegex(
             assessment,
-            r"(?i)\b(?:root )?cause (?:is|was|has been) (?:confirmed|definitive|established)\b",
+            r"(?i)\b(?:root )?cause (?:is|was|has been) (?:definitively )?(?:confirmed|definitive|established)\b"
+            r"|\bthe confirmed (?:root )?cause (?:is|was)\b",
             "The root-cause assessment also claims certainty",
         )
 
@@ -106,14 +111,24 @@ M-204_Conveyor_Motor_Manual.pdf (page 1) describes the warning.
 
     def test_v101_rejects_incorrect_evidence_or_a_confirmed_cause(self):
         self.assert_v101_report(self.V101_REPORT)
-        self.assert_v101_report(self.V101_REPORT.replace(
-            "The current cause is unconfirmed pending physical inspection.",
+        for assessment in (
             "A worn suction pad is an unconfirmed but plausible cause.",
-        ))
+            "The error code is consistent with low vacuum pressure. A worn suction pad is an unconfirmed but plausible contributor.",
+            "The fault may have two causes. Both causes are unconfirmed pending physical inspection.",
+            "A worn pad or an air leak is likely. Neither cause can be established as definitive without on-site inspection.",
+            "Current evidence does not establish which cause is active.",
+            "No confirmed root cause is available.",
+        ):
+            with self.subTest(assessment=assessment):
+                self.assert_v101_report(self.V101_REPORT.replace(
+                    "The current cause is unconfirmed pending physical inspection.", assessment,
+                ))
         for old, new in (
             ("p. 1", "p. 10"),
             ("#904", "#1217"),
             ("unconfirmed pending physical inspection", "confirmed. A leak is unconfirmed"),
+            ("The current cause is unconfirmed pending physical inspection.",
+             "The confirmed root cause is a worn pad. Neither candidate can be confirmed without inspection."),
         ):
             with self.subTest(regression=new), self.assertRaises(AssertionError):
                 self.assert_v101_report(self.V101_REPORT.replace(old, new))

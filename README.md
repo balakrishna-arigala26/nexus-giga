@@ -140,6 +140,10 @@ You can run the frontend in Docker with `docker compose up --build frontend` whi
 
 If port 5000 is occupied, start the backend with `PORT=5001 ./start_backend.sh` and set `NEXT_PUBLIC_API_URL=http://localhost:5001` when starting or building the frontend.
 
+### Run private staging with sample data
+
+The [private staging guide](staging/README.md) covers the local production build, authenticated HTTPS, and automated restart and concurrency checks.
+
 ### Run the demo regression tests
 
 The console sends `POST /api/diagnose` with a JSON body such as `{"query":"V-101 stopped working"}`. Use a description of 1 to 4,000 characters. The response is a Server-Sent Events stream with JSON `data` frames and a terminal `complete` or `error` event. API clients using the former GET route need to switch to POST.
